@@ -1,20 +1,7 @@
 #include "frame_decoder.h"
 #include "printer_manager.h"
 #include "token_classifyer.h"
-
-#define FRAME_START    0xF
-#define FRAME_END      0x0
-
-#define FRAME_SENSORS  0x0
-#define FRAME_ONE_SHOT 0x1
-#define FRAME_PERIODIC 0x2
-#define FRAME_STATUS   0x3
-
-#define DELIMITER_SIZE     2
-#define COMMAND_SIZE       4
-#define SENSORS_BLOCK_SIZE 3
-#define MEASURE_BLOCK_SIZE 3
-#define STATUS_BLOCK_SIZE  5
+#include "../shared/message_format.h"
 
 static bool    inFrame = false;
 static uint8_t frameType = 0;
@@ -42,30 +29,34 @@ bool frameInProgress() {
 }
 
 static void readCommandResponse(const CanPacket &p) {
-  uint32_t message = ((uint32_t)p.data[0] << 24) | ((uint32_t)p.data[1] << 16) |
-                     ((uint32_t)p.data[2] << 8)  |  (uint32_t)p.data[3];
+  Command command;
+  bool isError;
+  uint8_t errorId;
+  unpackCommandResponse(p.data, command, isError, errorId);
 
-  String operation = ((uint8_t)(message >> 24) == 1) ? "us" : "help";
-  uint8_t sensor = (message >> 16) & 0xFF;
-  uint8_t error = (message >> 11) & 0x1;
-  String firstParameter = getFirstParameter(message >> 12 & 0xF);
-  String secondParameter = getSecondParameter(message >> 8 & 0x7);
+  String operation = (command.operation == OP_US) ? "us" : "help";
+  String firstParameter = getFirstParameter(command.firstParameter);
+  // El segundo parámetro solo es una unidad en el comando "unit"
+  String secondParameter = (command.firstParameter == PARAM_UNIT) ? getSecondParameter(command.secondParameter) : String("");
 
-  String decodification = operation + " " + firstParameter + " " + secondParameter;
-  if (error) {
-    Serial.println(decodification + " went wrong on sensor " + String(sensor));
-    printErrorMessage(message & 0xFF);
+  // Solo se añaden los parámetros que existen, para no dejar espacios de más
+  String decodification = operation;
+  if (firstParameter != "")  decodification = decodification + " " + firstParameter;
+  if (secondParameter != "") decodification = decodification + " " + secondParameter;
+
+  if (isError) {
+    Serial.println(decodification + " went wrong on sensor " + String(command.sensorId));
+    printErrorMessage(errorId);
   } else {
-    Serial.println(decodification + " successfully executed on sensor " + String(sensor));
+    Serial.println(decodification + " successfully executed on sensor " + String(command.sensorId));
   }
 }
 
 static void readFrameDelimiter(const CanPacket &p) {
-  uint8_t marker = p.data[0] >> 4;
-  uint8_t type   = p.data[0] & 0x3;
-  uint8_t blocks = p.data[1];
+  uint8_t marker, type, blocks;
+  unpackFrameDelimiter(p.data, marker, type, blocks);
 
-  if (marker == FRAME_START) {
+  if (marker == FRAME_START_MARKER) {
     if (inFrame) Serial.println("Warning: frame starting without ending the previous one");
 
     inFrame = true;
@@ -74,7 +65,7 @@ static void readFrameDelimiter(const CanPacket &p) {
     receivedBlocks = 0;
     Serial.println(String("[") + frameName(type) + "] " + String(blocks) + " block(s):");
 
-  } else if (marker == FRAME_END) {
+  } else if (marker == FRAME_END_MARKER) {
     if (!inFrame) {
       Serial.println("Warning: ending frame without starting");
       return;
@@ -98,36 +89,33 @@ static void readDataBlock(const CanPacket &p) {
     return;
   }
   receivedBlocks++;
-  uint8_t sensor = p.data[0];
 
   if (frameType == FRAME_SENSORS) {
     if (p.length != SENSORS_BLOCK_SIZE) {
       Serial.println("Warning: wrong sensor block size");
       return;
     }
-    uint8_t i2c = p.data[1];
-    Serial.println("  Sensor " + String(sensor) + " | I2C 0x" + String(i2c, HEX));
+    uint8_t sensorId, i2c;
+    unpackSensorListBlock(p.data, sensorId, i2c);
+    Serial.println("  Sensor " + String(sensorId) + " | I2C 0x" + String(i2c, HEX));
 
   } else if (frameType == FRAME_STATUS) {
     if (p.length != STATUS_BLOCK_SIZE) {
       Serial.println("Warning: wrong status block size");
       return;
     }
-    uint8_t i2c      = p.data[1];
-    uint8_t minDelay = p.data[2];
-    uint8_t periodicityFlag = (p.data[3] >> 2) & 0x1;
-    uint8_t unit     = p.data[3] & 0x3;
-    uint8_t period   = p.data[4];
+    StatusBlock status;
+    unpackStatusBlock(p.data, status);
 
-    String periodicityStatus = periodicityFlag ? "enabled" : "disabled";
-    String transformedUnit = (unit == 3) ? "ms" : ((unit == 2) ? "cm" : "inc");
+    String periodicityStatus = status.periodic ? "enabled" : "disabled";
+    String transformedUnit = getSecondParameter(status.unit);
 
-    Serial.println("--------------- SENSOR: " + String(sensor) + " ---------------");
-    Serial.println("I2C Address: 0x" + String(i2c, HEX));
-    Serial.println("Minimum delay: " + String(minDelay) + "ms");
+    Serial.println("--------------- SENSOR: " + String(status.sensorId) + " ---------------");
+    Serial.println("I2C Address: 0x" + String(status.i2cAddress, HEX));
+    Serial.println("Minimum delay: " + String(status.minDelayMs) + "ms");
     Serial.println("Measurements units: " + transformedUnit);
     Serial.println("Periodicity: " + periodicityStatus);
-    if (periodicityFlag == 1) Serial.println("Period: " + String(period) + "ms");
+    if (status.periodic) Serial.println("Period: " + String(status.periodMs) + "ms");
     Serial.println();
 
   } else {
@@ -135,10 +123,11 @@ static void readDataBlock(const CanPacket &p) {
       Serial.println("Warning: wrong measurement block size");
       return;
     }
-    uint8_t  unit = p.data[1] >> 6;
-    uint16_t distance = ((uint16_t)(p.data[1] & 0x3F) << 8) | p.data[2];
+    uint8_t sensorId, unit;
+    uint16_t distance;
+    unpackMeasurementBlock(p.data, sensorId, unit, distance);
 
-    Serial.println("  Sensor " + String(sensor) + ": " +
+    Serial.println("  Sensor " + String(sensorId) + ": " +
                    String(distance) + " " + getSecondParameter(unit));
   }
 }

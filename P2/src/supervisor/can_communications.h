@@ -3,8 +3,9 @@
 
 #include <Arduino.h>
 #include <CAN.h>
+#include "../shared/protocol.h"
 
 void canBegin();
-void send(uint32_t message);
+void send(const Command &command);
 
 #endif

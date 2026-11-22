@@ -1,5 +1,6 @@
 #include "can_communications.h"
 #include "response_queue.h"
+#include "../shared/message_format.h"
 #include <CAN.h>
 
 static void onCanReceive(int packetSize) {
@@ -19,8 +20,11 @@ void canBegin() {
     CAN.onReceive(onCanReceive);
 }
 
-void send(uint32_t data) {
-    CAN.beginPacket(0x12);
-    for (int i = 3; i >= 0; i--) CAN.write((data >> (i * 8)) & 0xFF);
+void send(const Command &command) {
+    uint8_t data[COMMAND_SIZE];
+    packCommand(command, data);
+
+    CAN.beginPacket(COMMAND_CAN_ID);
+    CAN.write(data, COMMAND_SIZE);
     CAN.endPacket();
 }
