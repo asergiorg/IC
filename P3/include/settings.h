@@ -9,14 +9,13 @@
 // mismos valores para que puedan entenderse.
 // ---------------------------------------------------------------------
 
-// Direcciones de los nodos
-const uint8_t MASTER_ADDRESS    = 0xB0;
-const uint8_t SLAVE_ADDRESS     = 0xB1;
-const uint8_t BROADCAST_ADDRESS = 0xFF;
-
 // Parámetros de la radio que no se optimizan
 const long    LORA_FREQUENCY_HZ    = 868E6;
-const uint8_t LORA_SYNC_WORD       = 0x12;  // Cambiarla por equipo para crear redes privadas distintas
+// Sync word propia: la radio descarta por hardware los paquetes de otras
+// redes, lo que sustituye a las direcciones de la cabecera. Debe ser
+// distinta para cada equipo; se evitan 0x12 (valor por defecto de la
+// librería) y 0x34 (LoRaWAN público)
+const uint8_t LORA_SYNC_WORD       = 0xB5;
 const long    LORA_PREAMBLE_LENGTH = 8;     // Símbolos de preámbulo
 const bool    LORA_CRC_ENABLED     = true;  // Descarta en la radio los paquetes corruptos
 

@@ -4,32 +4,28 @@
 #include <Arduino.h>
 #include "lora_config.h"
 
-// Cabecera de cada paquete: destinatario, remitente, Id del mensaje
-// (2 bytes, MSB primero) y longitud del payload
-const uint8_t RADIO_HEADER_LENGTH = 5;
-const uint8_t RADIO_MAX_PAYLOAD   = 16;
+// La capa de radio envía y recibe bytes sin interpretarlos: no hay
+// cabecera de aplicación. La longitud ya la transmite la cabecera
+// explícita de LoRa y la separación entre redes la hace la sync word
+const uint8_t RADIO_MAX_PACKET = 16;
 
 // Paquete tal como llega por radio, junto con la calidad con que se recibió
 typedef struct {
-  uint8_t  recipient;
-  uint8_t  sender;
-  uint16_t msgId;
-  uint8_t  declaredLength;  // Longitud indicada en la cabecera
-  uint8_t  length;          // Bytes de payload leídos realmente
-  uint8_t  payload[RADIO_MAX_PAYLOAD];
-  int      rssi;            // dBm
-  float    snr;             // dB
+  uint8_t length;  // Bytes recibidos (hasta RADIO_MAX_PACKET)
+  uint8_t data[RADIO_MAX_PACKET];
+  int     rssi;    // dBm
+  float   snr;     // dB
 } RawPacket_t;
 
 // Inicia el PMIC y la radio con la configuración indicada y deja la
 // recepción activada. Devuelve false si la radio no responde
-bool radioBegin(uint8_t localAddress, const LoRaConfig_t &config);
+bool radioBegin(const LoRaConfig_t &config);
 
 // Cambia los parámetros de la radio. No llamarla mientras se transmite
 void radioApplyConfig(const LoRaConfig_t &config);
 
 // Envía un paquete sin esperar a que acabe la transmisión
-void radioSend(uint8_t destination, uint16_t msgId, const uint8_t *payload, uint8_t length);
+void radioSend(const uint8_t *data, uint8_t length);
 
 bool radioIsTransmitting();
 

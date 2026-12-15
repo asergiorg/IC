@@ -19,17 +19,19 @@ bool configEquals(const LoRaConfig_t &a, const LoRaConfig_t &b) {
          a.txPower == b.txPower;
 }
 
-void configPack(const LoRaConfig_t &config, uint8_t out[2]) {
-  out[0] = (config.bandwidth_index << 4) | ((config.spreadingFactor - 6) << 1);
-  out[1] = ((config.codingRate - 5) << 6) | ((config.txPower - 2) << 1);
+uint16_t configPack(const LoRaConfig_t &config) {
+  return ((uint16_t)(config.bandwidth_index & 0x0F) << 10) |
+         ((uint16_t)((config.spreadingFactor - SF_MIN) & 0x07) << 7) |
+         ((uint16_t)((config.codingRate - CR_MIN) & 0x03) << 5) |
+         ((uint16_t)((config.txPower - TXPOWER_MIN) & 0x1F));
 }
 
-LoRaConfig_t configUnpack(const uint8_t in[2]) {
+LoRaConfig_t configUnpack(uint16_t bits) {
   LoRaConfig_t config;
-  config.bandwidth_index = in[0] >> 4;
-  config.spreadingFactor = 6 + ((in[0] & 0x0F) >> 1);
-  config.codingRate      = 5 + (in[1] >> 6);
-  config.txPower         = 2 + ((in[1] & 0x3F) >> 1);
+  config.bandwidth_index = (bits >> 10) & 0x0F;
+  config.spreadingFactor = SF_MIN + ((bits >> 7) & 0x07);
+  config.codingRate      = CR_MIN + ((bits >> 5) & 0x03);
+  config.txPower         = TXPOWER_MIN + (bits & 0x1F);
   return config;
 }
 

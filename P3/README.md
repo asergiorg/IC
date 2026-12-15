@@ -38,24 +38,25 @@ pio run -e slave  -t upload   # placa esclava
 
 ## Formato de los paquetes
 
-Cabecera (5 bytes), igual que en el ejemplo de partida:
+Todos los paquetes miden 5 bytes (40 bits) y no llevan una cabecera aparte. Los campos van seguidos, del bit más significativo del byte 0 al menos significativo del byte 4:
 
-| Byte | Campo |
-| :--- | :--- |
-| 0 | Dirección del destinatario |
-| 1 | Dirección del remitente |
-| 2 - 3 | Id del mensaje (MSB primero) |
-| 4 | Longitud del payload |
-
-Payload (5 bytes), común a todos los mensajes:
-
-| Byte | Campo | Codificación |
+| Bits | Campo | Codificación |
 | :--- | :--- | :--- |
-| 0 | Tipo de mensaje | Ver tabla siguiente |
-| 1 | BW y SF | `BW_index << 4 \| (SF - 6) << 1` |
-| 2 | CR y potencia | `(CR - 5) << 6 \| (TxPower - 2) << 1` |
-| 3 | RSSI del último paquete recibido del otro nodo | `-2 · RSSI` (resolución 0,5 dB) |
-| 4 | SNR del último paquete recibido del otro nodo | `4 · SNR` con signo (resolución 0,25 dB) |
+| 3 | Tipo de mensaje | Ver tabla siguiente |
+| 8 | Id del mensaje | Contador del maestro, de 0 a 255 y vuelta a empezar |
+| 4 | Ancho de banda | Índice en la tabla de anchos de banda (0 - 9) |
+| 3 | SF | `SF - 7` |
+| 2 | CR | `CR - 5` |
+| 5 | Potencia | `TxPower - 2` |
+| 7 | RSSI del último paquete recibido del otro nodo | `-RSSI` (de 0 a -127 dBm, resolución 1 dB) |
+| 8 | SNR del último paquete recibido del otro nodo | `4 · SNR` con signo (resolución 0,25 dB) |
+
+El paquete se ha reducido de 10 a 5 bytes, lo que ahorra entre un 15 % y un 31 % de tiempo en el aire según la configuración:
+
+- **Sin direcciones**: el tipo de mensaje ya indica el sentido (el maestro envía `PROBE` y `CONFIG_REQ`; el esclavo, el resto). Los paquetes de otras redes los descarta la propia radio gracias a una sync word propia (`LORA_SYNC_WORD`). Además, se rechazan los paquetes de otra longitud, de tipo desconocido o con una configuración fuera de rango.
+- **Sin byte de longitud**: LoRa ya la transmite en su cabecera explícita.
+- **Id de 8 bits**: solo sirve para emparejar cada petición con su respuesta, y nunca hay más de una pendiente.
+- **RSSI de 7 bits**: la librería da el RSSI en dBm enteros, así que la resolución de 0,5 dB anterior no aportaba nada.
 
 | Tipo | Código | Sentido | Configuración que lleva |
 | :--- | :--- | :--- | :--- |
@@ -87,12 +88,12 @@ El tiempo entre dos envíos es como mínimo 100 veces el tiempo en el aire del p
 
 ### Parámetros ajustables
 
-Todos están en [`include/settings.h`](include/settings.h) y deben coincidir en los dos nodos: direcciones, palabra de sincronización (distinta para cada equipo), umbrales `RSSI_THRESHOLD_DBM` y `SNR_THRESHOLD_DB`, configuración segura e intentos y márgenes de tiempo.
+Todos están en [`include/settings.h`](include/settings.h) y deben coincidir en los dos nodos: palabra de sincronización (distinta para cada equipo), umbrales `RSSI_THRESHOLD_DBM` y `SNR_THRESHOLD_DB`, configuración segura e intentos y márgenes de tiempo.
 
 ## Cambios respecto al ejemplo de partida
 
 - El Id del mensaje se desplazaba 7 bits en lugar de 8, y al recibirlo el orden de las dos lecturas no estaba garantizado. Ahora se leen por separado.
-- El filtro de direcciones `(recipient & localAddress) == localAddress` aceptaba mensajes dirigidos a otras direcciones. Ahora se compara la dirección exacta (o la de broadcast) y se comprueba también el remitente.
+- El filtro de direcciones `(recipient & localAddress) == localAddress` aceptaba mensajes dirigidos a otras direcciones. Finalmente se ha eliminado la cabecera de direcciones y longitud: la sync word separa las redes y el tipo de mensaje indica el sentido (ver [Formato de los paquetes](#formato-de-los-paquetes)).
 - El callback de recepción se ejecuta dentro de una interrupción: ahora solo copia el paquete, y el procesado y la escritura por el puerto serie se hacen en `loop()`.
 - El SNR se codifica con su resolución real (0,25 dB) y el ancho de banda se muestra en kHz.
 - Se activa el CRC para que la radio descarte los paquetes corruptos.

@@ -2,16 +2,24 @@
 #include "settings.h"
 #include <math.h>
 
-// RSSI en [-127.5, 0] dBm con resolución de 0.5 dB
+// Anchura de cada campo del paquete, en el orden en que se transmiten
+static const uint8_t TYPE_BITS = 3;
+static const uint8_t ID_BITS   = 8;
+static const uint8_t RSSI_BITS = 7;
+static const uint8_t SNR_BITS  = 8;
+static_assert(TYPE_BITS + ID_BITS + CONFIG_BITS + RSSI_BITS + SNR_BITS == 8 * PACKET_LENGTH,
+              "Los campos deben ocupar exactamente el paquete");
+
+// RSSI en [-127, 0] dBm con resolución de 1 dB, la que da la librería
 static uint8_t encodeRssi(float rssi) {
-  int value = (int)lroundf(-rssi * 2.0f);
+  int value = (int)lroundf(-rssi);
   if (value < 0) value = 0;
-  if (value > 255) value = 255;
+  if (value > 127) value = 127;
   return (uint8_t)value;
 }
 
 static float decodeRssi(uint8_t value) {
-  return -value / 2.0f;
+  return -(float)value;
 }
 
 // SNR en [-32, 31.75] dB con resolución de 0.25 dB, que es la del SX1276
@@ -26,45 +34,73 @@ static float decodeSnr(uint8_t value) {
   return (int8_t)value / 4.0f;
 }
 
-void buildPayload(const Message_t &message, uint8_t payload[PAYLOAD_LENGTH]) {
-  payload[0] = message.type;
-  configPack(message.config, &payload[1]);
-  payload[3] = encodeRssi(message.reportedRssi);
-  payload[4] = encodeSnr(message.reportedSnr);
+// Añade un campo por la derecha / lo extrae por la izquierda del paquete,
+// que se maneja como un entero de 40 bits
+static void putBits(uint64_t &bits, uint32_t value, uint8_t width) {
+  bits = (bits << width) | (value & ((1UL << width) - 1));
+}
+
+static uint32_t takeBits(uint64_t &bits, uint8_t &remaining, uint8_t width) {
+  remaining -= width;
+  return (uint32_t)(bits >> remaining) & ((1UL << width) - 1);
+}
+
+void buildPacket(const Message_t &message, uint8_t packet[PACKET_LENGTH]) {
+  uint64_t bits = 0;
+  putBits(bits, message.type, TYPE_BITS);
+  putBits(bits, message.msgId, ID_BITS);
+  putBits(bits, configPack(message.config), CONFIG_BITS);
+  putBits(bits, encodeRssi(message.reportedRssi), RSSI_BITS);
+  putBits(bits, encodeSnr(message.reportedSnr), SNR_BITS);
+
+  // Byte más significativo primero
+  for (int8_t i = PACKET_LENGTH - 1; i >= 0; i--) {
+    packet[i] = bits & 0xFF;
+    bits >>= 8;
+  }
 }
 
 bool parseMessage(const RawPacket_t &packet, Message_t &message) {
-  if (packet.declaredLength != packet.length) {
-    Serial.print("Receiving error: declared message length ");
-    Serial.print(packet.declaredLength);
-    Serial.print(" does not match length ");
+  if (packet.length != PACKET_LENGTH) {
+    Serial.print("Receiving error: unexpected packet size ");
     Serial.println(packet.length);
-    return false;
-  }
-  if (packet.length != PAYLOAD_LENGTH) {
-    Serial.print("Receiving error: unexpected payload size ");
-    Serial.println(packet.length);
-    return false;
-  }
-  if (packet.payload[0] < MSG_PROBE || packet.payload[0] > MSG_CONFIG_NACK) {
-    Serial.print("Receiving error: unknown message type 0x");
-    Serial.println(packet.payload[0], HEX);
     return false;
   }
 
-  message.type         = packet.payload[0];
-  message.msgId        = packet.msgId;
-  message.config       = configUnpack(&packet.payload[1]);
-  message.reportedRssi = decodeRssi(packet.payload[3]);
-  message.reportedSnr  = decodeSnr(packet.payload[4]);
+  uint64_t bits = 0;
+  for (uint8_t i = 0; i < PACKET_LENGTH; i++) {
+    bits = (bits << 8) | packet.data[i];
+  }
+  uint8_t remaining = 8 * PACKET_LENGTH;
+
+  uint8_t type = takeBits(bits, remaining, TYPE_BITS);
+  if (type < MSG_PROBE || type > MSG_CONFIG_NACK) {
+    Serial.print("Receiving error: unknown message type ");
+    Serial.println(type);
+    return false;
+  }
+
+  message.type         = type;
+  message.msgId        = takeBits(bits, remaining, ID_BITS);
+  message.config       = configUnpack(takeBits(bits, remaining, CONFIG_BITS));
+  message.reportedRssi = decodeRssi(takeBits(bits, remaining, RSSI_BITS));
+  message.reportedSnr  = decodeSnr(takeBits(bits, remaining, SNR_BITS));
   message.rssi         = packet.rssi;
   message.snr          = packet.snr;
+
+  // Sin direcciones, comprobar los rangos ayuda a descartar paquetes
+  // ajenos. CONFIG_REQ y CONFIG_NACK pueden llevar una configuración no
+  // válida: el esclavo la rechaza con un NACK que la repite
+  bool mayBeInvalid = (type == MSG_CONFIG_REQ || type == MSG_CONFIG_NACK);
+  if (!mayBeInvalid && !configIsValid(message.config)) {
+    Serial.println("Receiving error: configuration out of range");
+    return false;
+  }
   return true;
 }
 
-bool packetIsFrom(const RawPacket_t &packet, uint8_t localAddress, uint8_t expectedSender) {
-  bool forMe = (packet.recipient == localAddress) || (packet.recipient == BROADCAST_ADDRESS);
-  return forMe && packet.sender == expectedSender;
+bool sentByMaster(uint8_t type) {
+  return type == MSG_PROBE || type == MSG_CONFIG_REQ;
 }
 
 const char *messageTypeName(uint8_t type) {

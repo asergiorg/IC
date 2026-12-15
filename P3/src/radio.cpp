@@ -4,8 +4,6 @@
 #include <SPI.h>
 #include <LoRa.h>
 
-static uint8_t localAddress = BROADCAST_ADDRESS;
-
 static volatile bool transmitting = false;  // Hay una transmisión en curso
 static volatile bool txDoneFlag   = true;   // La radio ha avisado del fin de la transmisión
 static uint32_t txBeginMs = 0;
@@ -26,20 +24,14 @@ static void onReceive(int packetSize) {
     return;
   }
 
-  if (packetReady || packetSize < RADIO_HEADER_LENGTH) return;
-
-  rxPacket.recipient = LoRa.read();
-  rxPacket.sender    = LoRa.read();
-  // Se leen por separado para fijar el orden: MSB primero
-  uint8_t idHigh = LoRa.read();
-  uint8_t idLow  = LoRa.read();
-  rxPacket.msgId = ((uint16_t)idHigh << 8) | idLow;
-  rxPacket.declaredLength = LoRa.read();
+  if (packetReady || packetSize <= 0) return;
 
   rxPacket.length = 0;
-  while (LoRa.available() && rxPacket.length < RADIO_MAX_PAYLOAD) {
-    rxPacket.payload[rxPacket.length++] = LoRa.read();
+  while (LoRa.available() && rxPacket.length < RADIO_MAX_PACKET) {
+    rxPacket.data[rxPacket.length++] = LoRa.read();
   }
+  // Los paquetes más largos que el buffer se marcan para descartarlos
+  if (packetSize > RADIO_MAX_PACKET) rxPacket.length = 0;
 
   rxPacket.rssi = LoRa.packetRssi();
   rxPacket.snr  = LoRa.packetSnr();
@@ -50,9 +42,7 @@ static void onTxDone() {
   txDoneFlag = true;
 }
 
-bool radioBegin(uint8_t address, const LoRaConfig_t &config) {
-  localAddress = address;
-
+bool radioBegin(const LoRaConfig_t &config) {
   if (!initPMIC()) {
     Serial.println("Initialization of BQ24195L failed!");
   } else {
@@ -85,16 +75,11 @@ void radioApplyConfig(const LoRaConfig_t &config) {
   LoRa.receive();
 }
 
-void radioSend(uint8_t destination, uint16_t msgId, const uint8_t *payload, uint8_t length) {
+void radioSend(const uint8_t *data, uint8_t length) {
   while (!LoRa.beginPacket()) {
     delay(10);
   }
-  LoRa.write(destination);
-  LoRa.write(localAddress);
-  LoRa.write((uint8_t)(msgId >> 8));
-  LoRa.write((uint8_t)(msgId & 0xFF));
-  LoRa.write(length);
-  LoRa.write(payload, (size_t)length);
+  LoRa.write(data, (size_t)length);
 
   // Los flags se preparan antes de arrancar la transmisión, porque el
   // callback de fin puede saltar en cualquier momento a partir de ahí

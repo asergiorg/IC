@@ -45,24 +45,25 @@ static uint32_t linkLostTimeoutMs() {
 }
 
 static void sendReply(const Message_t &reply) {
-  uint8_t payload[PAYLOAD_LENGTH];
-  buildPayload(reply, payload);
-  radioSend(MASTER_ADDRESS, reply.msgId, payload, PAYLOAD_LENGTH);
+  uint8_t packet[PACKET_LENGTH];
+  buildPacket(reply, packet);
+  radioSend(packet, PACKET_LENGTH);
 
   printMessage("Sending", reply, false);
-  Serial.print("Payload: ");
-  printBinaryPayload(payload, PAYLOAD_LENGTH);
+  Serial.print("Packet: ");
+  printBinaryPayload(packet, PACKET_LENGTH);
   Serial.println();
 }
 
 static void handlePacket(const RawPacket_t &packet) {
-  if (!packetIsFrom(packet, SLAVE_ADDRESS, MASTER_ADDRESS)) {
+  Message_t request;
+  if (!parseMessage(packet, request)) return;
+
+  // El tipo indica el sentido: el esclavo solo atiende mensajes del maestro
+  if (!sentByMaster(request.type)) {
     Serial.println("Receiving error: this message is not for me");
     return;
   }
-
-  Message_t request;
-  if (!parseMessage(packet, request)) return;
 
   Serial.println();
   printMessage("Received", request, true);
@@ -149,7 +150,7 @@ void slaveBegin() {
 
   currentConfig  = SAFE_CONFIG;
   previousConfig = SAFE_CONFIG;
-  if (!radioBegin(SLAVE_ADDRESS, currentConfig)) {
+  if (!radioBegin(currentConfig)) {
     while (true);
   }
 

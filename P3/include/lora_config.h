@@ -28,11 +28,13 @@ extern const double BANDWIDTH_HZ[BW_INDEX_MAX + 1];
 bool configIsValid(const LoRaConfig_t &config);
 bool configEquals(const LoRaConfig_t &a, const LoRaConfig_t &b);
 
-// Empaquetado en 2 bytes:
-//   byte 0: BW (4 bits) | SF - 6 (3 bits) | 0
-//   byte 1: CR - 5 (2 bits) | TxPower - 2 (5 bits) | 0
-void configPack(const LoRaConfig_t &config, uint8_t out[2]);
-LoRaConfig_t configUnpack(const uint8_t in[2]);
+// Empaquetado en 14 bits, del más al menos significativo:
+//   BW (4) | SF - 7 (3) | CR - 5 (2) | TxPower - 2 (5)
+// Al desempaquetar pueden salir valores fuera de rango: comprobarlos con
+// configIsValid
+const uint8_t CONFIG_BITS = 14;
+uint16_t configPack(const LoRaConfig_t &config);
+LoRaConfig_t configUnpack(uint16_t bits);
 
 // Tiempo en el aire teórico de un paquete de packetLength bytes
 // (fórmula de la sección 4.1.1.6 del manual del SX1276)

@@ -21,8 +21,8 @@ static LoRaConfig_t requestedConfig;       // Configuración propuesta en el CON
 static bool         requestIsStepBack = false;
 static bool         convergedNotified = false;
 
-static uint16_t msgCount   = 0;
-static uint16_t lastSentId = 0;
+static uint8_t  msgCount   = 0;
+static uint8_t  lastSentId = 0;
 static uint8_t  failures   = 0;  // Mensajes seguidos sin respuesta
 static uint8_t  goodProbes = 0;  // Sondeos buenos seguidos con la configuración actual
 
@@ -72,16 +72,16 @@ static void sendNext() {
   message.reportedSnr  = lastSnr;
   message.msgId        = msgCount++;
 
-  uint8_t payload[PAYLOAD_LENGTH];
-  buildPayload(message, payload);
+  uint8_t packet[PACKET_LENGTH];
+  buildPacket(message, packet);
 
   lastSentId = message.msgId;
-  radioSend(SLAVE_ADDRESS, message.msgId, payload, PAYLOAD_LENGTH);
+  radioSend(packet, PACKET_LENGTH);
   state = TRANSMITTING;
 
   printMessage("\nSending", message, false);
-  Serial.print("Payload: ");
-  printBinaryPayload(payload, PAYLOAD_LENGTH);
+  Serial.print("Packet: ");
+  printBinaryPayload(packet, PACKET_LENGTH);
   Serial.println();
 }
 
@@ -163,13 +163,14 @@ static void handleNack() {
 }
 
 static void handlePacket(const RawPacket_t &packet) {
-  if (!packetIsFrom(packet, MASTER_ADDRESS, SLAVE_ADDRESS)) {
+  Message_t reply;
+  if (!parseMessage(packet, reply)) return;
+
+  // El tipo indica el sentido: el maestro solo atiende respuestas del esclavo
+  if (sentByMaster(reply.type)) {
     Serial.println("Receiving error: this message is not for me");
     return;
   }
-
-  Message_t reply;
-  if (!parseMessage(packet, reply)) return;
 
   lastRssi = reply.rssi;
   lastSnr  = reply.snr;
@@ -231,7 +232,7 @@ void masterBegin() {
   Serial.println("LoRa link optimizer - MASTER node");
 
   currentConfig = SAFE_CONFIG;
-  if (!radioBegin(MASTER_ADDRESS, currentConfig)) {
+  if (!radioBegin(currentConfig)) {
     while (true);
   }
   optimizerReset();
