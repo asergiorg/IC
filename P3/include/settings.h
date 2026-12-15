@@ -38,6 +38,7 @@ const uint32_t MIN_TX_INTERVAL_MS = 3000;  // Separación mínima entre envíos
 const uint32_t REPLY_MARGIN_MS    = 500;  // Margen sobre el tiempo de ida y vuelta de un mensaje
 const uint8_t  MAX_ATTEMPTS       = 3;    // Intentos para contactar con una configuración nueva
 const uint8_t  LINK_LOST_ATTEMPTS = 6;    // Fallos seguidos para dar el enlace por perdido
+const uint8_t  VALIDATION_PROBES  = 3;    // Sondeos buenos seguidos antes de dar por buena una configuración
 
 // Tiempo máximo esperando a que se abra el monitor serie, para que los
 // nodos también funcionen alimentados con batería

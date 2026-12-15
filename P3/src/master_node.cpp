@@ -24,6 +24,7 @@ static bool         convergedNotified = false;
 static uint16_t msgCount   = 0;
 static uint16_t lastSentId = 0;
 static uint8_t  failures   = 0;  // Mensajes seguidos sin respuesta
+static uint8_t  goodProbes = 0;  // Sondeos buenos seguidos con la configuración actual
 
 static uint32_t nextTxMs        = 0;
 static uint32_t replyDeadlineMs = 0;
@@ -41,6 +42,7 @@ static void switchTo(const LoRaConfig_t &config) {
   currentConfig = config;
   radioApplyConfig(currentConfig);
   answeredInCurrent = false;
+  goodProbes = 0;
   Serial.print("==> Radio now using [");
   printConfig(currentConfig);
   Serial.print("], ToA ");
@@ -107,6 +109,19 @@ static void handleReport(const Message_t &reply) {
   if (!linkQualityOk(quality)) {
     Serial.println("Link quality below thresholds: going back to the previous configuration");
     requestStepBack();
+    return;
+  }
+
+  // Una configuración solo se da por buena tras varios sondeos seguidos
+  // por encima de los umbrales, para no avanzar por una medida puntual
+  if (goodProbes < VALIDATION_PROBES) goodProbes++;
+  if (goodProbes < VALIDATION_PROBES) {
+    nextType = MSG_PROBE;
+    Serial.print("Link OK (");
+    Serial.print(goodProbes);
+    Serial.print("/");
+    Serial.print(VALIDATION_PROBES);
+    Serial.println(" probes): validating the configuration");
     return;
   }
 

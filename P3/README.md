@@ -72,7 +72,7 @@ Cada respuesta del esclavo lleva el mismo Id que el mensaje al que responde. As�
 1. **Sondeo**: el maestro envía un `PROBE` y el esclavo responde con un `REPORT` que indica con qué RSSI y SNR recibió el sondeo. El maestro mide a su vez el `REPORT`, así que conoce la calidad del enlace en los dos sentidos.
 2. **Propuesta**: si la calidad supera los umbrales, el maestro estudia las configuraciones que están a un paso de la actual (ancho de banda mayor, SF menor o CR menor). De ellas elige la de menor tiempo en el aire que no se haya descartado antes.
 3. **Cambio coordinado**: el maestro envía `CONFIG_REQ` con la configuración actual. El esclavo responde `CONFIG_ACK` y cambia su radio cuando termina de transmitirlo. El maestro cambia la suya al recibir el `ACK`.
-4. **Verificación**: el siguiente `PROBE` se envía ya con la configuración nueva. Si la calidad es buena, se vuelve al paso 2. Si no lo es, la configuración se descarta y se pide volver a la anterior, que se guarda en un historial.
+4. **Verificación**: el siguiente `PROBE` se envía ya con la configuración nueva. Si la calidad es buena en `VALIDATION_PROBES` sondeos seguidos (3 por defecto), se vuelve al paso 2. Si no lo es, la configuración se descarta y se pide volver a la anterior, que se guarda en un historial.
 5. **Convergencia**: cuando ninguna configuración vecina es más rápida, el maestro sigue sondeando periódicamente. Si el enlace empeora (por ejemplo, porque se alejan los nodos), retrocede a configuraciones más lentas.
 
 ### Tolerancia a fallos
