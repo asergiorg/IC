@@ -1,0 +1,46 @@
+#ifndef SETTINGS_H
+#define SETTINGS_H
+
+#include <Arduino.h>
+#include "lora_config.h"
+
+// ---------------------------------------------------------------------
+// Parámetros comunes a los dos nodos. Ambos deben compilarse con los
+// mismos valores para que puedan entenderse.
+// ---------------------------------------------------------------------
+
+// Direcciones de los nodos
+const uint8_t MASTER_ADDRESS    = 0xB0;
+const uint8_t SLAVE_ADDRESS     = 0xB1;
+const uint8_t BROADCAST_ADDRESS = 0xFF;
+
+// Parámetros de la radio que no se optimizan
+const long    LORA_FREQUENCY_HZ    = 868E6;
+const uint8_t LORA_SYNC_WORD       = 0x12;  // Cambiarla por equipo para crear redes privadas distintas
+const long    LORA_PREAMBLE_LENGTH = 8;     // Símbolos de preámbulo
+const bool    LORA_CRC_ENABLED     = true;  // Descarta en la radio los paquetes corruptos
+
+// Configuración de arranque y de emergencia: la usan ambos nodos al
+// iniciarse y vuelven a ella si pierden el enlace
+// BW 62.5 kHz, SF 10, CR 4/5, 2 dBm
+const LoRaConfig_t SAFE_CONFIG = {6, 10, 5, 2};
+
+// Umbrales mínimos de calidad del enlace. Se exigen en los dos sentidos
+// (lo que mide el maestro y lo que le informa el esclavo)
+const float RSSI_THRESHOLD_DBM = -90.0f;
+const float SNR_THRESHOLD_DB   = 0.0f;
+
+// Duty cycle del 1 %: tras transmitir durante T, esperar 100 * T
+const uint32_t DUTY_CYCLE_FACTOR  = 100;
+const uint32_t MIN_TX_INTERVAL_MS = 3000;  // Separación mínima entre envíos
+
+// Tolerancia a fallos
+const uint32_t REPLY_MARGIN_MS    = 500;  // Margen sobre el tiempo de ida y vuelta de un mensaje
+const uint8_t  MAX_ATTEMPTS       = 3;    // Intentos para contactar con una configuración nueva
+const uint8_t  LINK_LOST_ATTEMPTS = 6;    // Fallos seguidos para dar el enlace por perdido
+
+// Tiempo máximo esperando a que se abra el monitor serie, para que los
+// nodos también funcionen alimentados con batería
+const uint32_t SERIAL_WAIT_MS = 5000;
+
+#endif
