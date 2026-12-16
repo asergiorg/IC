@@ -29,6 +29,18 @@ const LoRaConfig_t SAFE_CONFIG = {6, 10, 5, 2};
 const float RSSI_THRESHOLD_DBM = -90.0f;
 const float SNR_THRESHOLD_DB   = 0.0f;
 
+// Potencia de transmisión. El optimizador la sube para reforzar un enlace
+// débil y la baja cuando sobra margen
+const uint8_t TXPOWER_LIMIT_DBM    = 14;    // ETSI: 25 mW ERP en 868.0-868.6 MHz
+const uint8_t POWER_STEP_DB        = 3;     // Paso al subir o bajar la potencia
+// Tras bajar POWER_STEP_DB, RSSI y SNR deben quedar al menos este margen
+// por encima de los umbrales; si no, no se baja
+const float   POWER_DOWN_MARGIN_DB = 2.0f;
+
+// Al reforzar el enlace no se pasa de este tiempo en el aire. Con el 1 %
+// de duty cycle, 2 s de ToA suponen 200 s entre mensajes
+const float REINFORCE_MAX_TOA_MS = 2000.0f;
+
 // Duty cycle del 1 %: tras transmitir durante T, esperar 100 * T
 const uint32_t DUTY_CYCLE_FACTOR  = 100;
 const uint32_t MIN_TX_INTERVAL_MS = 3000;  // Separación mínima entre envíos
