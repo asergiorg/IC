@@ -13,12 +13,21 @@ enum MasterState {
 
 static MasterState state = WAITING_TO_SEND;
 
+// Tipo de cambio de configuración propuesto
+enum ConfigMove {
+  MOVE_FORWARD,    // Más rápida o con menos potencia: se guarda la actual para poder volver
+  MOVE_STEP_BACK,  // Vuelta a la última que funcionó (ya sacada del historial)
+  MOVE_REINFORCE   // Más robusta que la actual, que se descarta
+};
+
 static LoRaConfig_t currentConfig;
+static LoRaConfig_t previousConfig;  // La de antes del último cambio, por si la nueva no funciona
+static ConfigMove   lastMove = MOVE_STEP_BACK;  // Cómo se llegó a currentConfig
 static bool answeredInCurrent = false;  // El esclavo ya ha respondido con la configuración actual
 
 static uint8_t      nextType = MSG_PROBE;  // Próximo mensaje a enviar: PROBE o CONFIG_REQ
 static LoRaConfig_t requestedConfig;       // Configuración propuesta en el CONFIG_REQ
-static bool         requestIsStepBack = false;
+static ConfigMove   requestMove = MOVE_FORWARD;
 static bool         convergedNotified = false;
 
 static uint8_t  msgCount   = 0;
@@ -50,18 +59,40 @@ static void switchTo(const LoRaConfig_t &config) {
   Serial.println(" ms");
 }
 
-// Propone volver a la última configuración que funcionó
-static void requestStepBack() {
-  if (configEquals(currentConfig, SAFE_CONFIG)) {
-    Serial.println("Already in the safe configuration: there is nothing slower to go back to");
-    nextType = MSG_PROBE;
-    return;
-  }
-  optimizerReject(currentConfig);
-  requestedConfig   = optimizerPopPrevious();
-  requestIsStepBack = true;
+static void requestConfig(const LoRaConfig_t &config, ConfigMove move, const char *reason) {
+  requestedConfig   = config;
+  requestMove       = move;
   convergedNotified = false;
   nextType = MSG_CONFIG_REQ;
+  Serial.print(reason);
+  Serial.print(": [");
+  printConfig(config);
+  Serial.print("], ToA ");
+  Serial.print(timeOnAirMs(config, PACKET_LENGTH), 1);
+  Serial.println(" ms");
+}
+
+// La calidad no llega a los umbrales. Si se llegó aquí acelerando, se
+// vuelve a la última configuración que funcionó; si no queda ninguna, se
+// pide una más robusta que la actual
+static void requestStepBack() {
+  optimizerReject(currentConfig);
+
+  if (optimizerHasHistory()) {
+    requestConfig(optimizerPopPrevious(), MOVE_STEP_BACK, "Going back to the previous configuration");
+    return;
+  }
+
+  LoRaConfig_t candidate;
+  if (optimizerReinforce(currentConfig, candidate)) {
+    const char *reason = (candidate.txPower > currentConfig.txPower)
+                             ? "No previous configuration: raising the TX power"
+                             : "No previous configuration and TX power at its limit: more robust modulation";
+    requestConfig(candidate, MOVE_REINFORCE, reason);
+  } else {
+    Serial.println("No more robust configuration available: staying in the current one");
+    nextType = MSG_PROBE;
+  }
 }
 
 static void sendNext() {
@@ -107,7 +138,7 @@ static void handleReport(const Message_t &reply) {
   printLinkQuality(quality);
 
   if (!linkQualityOk(quality)) {
-    Serial.println("Link quality below thresholds: going back to the previous configuration");
+    Serial.println("Link quality below thresholds");
     requestStepBack();
     return;
   }
@@ -125,17 +156,13 @@ static void handleReport(const Message_t &reply) {
     return;
   }
 
+  // Primero se acorta el tiempo en el aire; cuando ya no se puede, se
+  // ahorra potencia mientras el enlace vaya sobrado
   LoRaConfig_t candidate;
   if (optimizerNextCandidate(currentConfig, candidate)) {
-    requestedConfig   = candidate;
-    requestIsStepBack = false;
-    convergedNotified = false;
-    nextType = MSG_CONFIG_REQ;
-    Serial.print("Link OK. Next candidate: [");
-    printConfig(candidate);
-    Serial.print("], ToA ");
-    Serial.print(timeOnAirMs(candidate, PACKET_LENGTH), 1);
-    Serial.println(" ms");
+    requestConfig(candidate, MOVE_FORWARD, "Link OK. Next candidate");
+  } else if (optimizerLowerPower(currentConfig, quality, candidate)) {
+    requestConfig(candidate, MOVE_FORWARD, "Link OK with spare margin. Lowering the TX power");
   } else {
     nextType = MSG_PROBE;
     if (!convergedNotified) {
@@ -151,7 +178,9 @@ static void handleReport(const Message_t &reply) {
 
 static void handleAck() {
   // Al avanzar se guarda la configuración que funcionaba para poder volver
-  if (!requestIsStepBack) optimizerPushHistory(currentConfig);
+  if (requestMove == MOVE_FORWARD) optimizerPushHistory(currentConfig);
+  previousConfig = currentConfig;
+  lastMove = requestMove;
   switchTo(requestedConfig);
   nextType = MSG_PROBE;  // Lo primero es comprobar la nueva configuración
 }
@@ -214,13 +243,18 @@ static void handleTimeout() {
     // volverá a la anterior al no recibir nada (ver slave_node.cpp)
     Serial.println("Slave unreachable with the new configuration: reverting");
     optimizerReject(currentConfig);
-    switchTo(optimizerPopPrevious());
+    // Si se había guardado en el historial, se saca: se vuelve a ella
+    if (lastMove == MOVE_FORWARD) optimizerPopPrevious();
+    lastMove = MOVE_STEP_BACK;
+    switchTo(previousConfig);
     answeredInCurrent = true;  // Es una configuración que ya funcionó
     failures = 0;
     convergedNotified = false;
   } else if (failures >= LINK_LOST_ATTEMPTS) {
     Serial.println("Link lost: falling back to the safe configuration");
     optimizerReset();
+    previousConfig = SAFE_CONFIG;
+    lastMove = MOVE_STEP_BACK;
     switchTo(SAFE_CONFIG);
     failures = 0;
     nextType = MSG_PROBE;
@@ -231,7 +265,8 @@ static void handleTimeout() {
 void masterBegin() {
   Serial.println("LoRa link optimizer - MASTER node");
 
-  currentConfig = SAFE_CONFIG;
+  currentConfig  = SAFE_CONFIG;
+  previousConfig = SAFE_CONFIG;
   if (!radioBegin(currentConfig)) {
     while (true);
   }
