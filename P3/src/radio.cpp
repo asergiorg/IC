@@ -1,12 +1,25 @@
 #include "radio.h"
 #include "settings.h"
 #include "pmic.h"
+#include "protocol.h"
 #include <SPI.h>
 #include <LoRa.h>
 
 static volatile bool transmitting = false;  // Hay una transmisión en curso
 static volatile bool txDoneFlag   = true;   // La radio ha avisado del fin de la transmisión
 static uint32_t txBeginMs = 0;
+
+// Con SF 6 se trabaja en cabecera implícita: todos los paquetes miden
+// PACKET_LENGTH y el receptor debe conocer esa longitud de antemano
+static bool implicitHeader = false;
+
+static void startReceive() {
+  if (implicitHeader) {
+    LoRa.receive(PACKET_LENGTH);
+  } else {
+    LoRa.receive();
+  }
+}
 
 // Buffer de un solo paquete que rellena el callback de recepción y vacía
 // el bucle principal. Mientras está lleno, los paquetes nuevos se descartan
@@ -62,7 +75,7 @@ bool radioBegin(const LoRaConfig_t &config) {
 
   LoRa.onReceive(onReceive);
   LoRa.onTxDone(onTxDone);
-  LoRa.receive();  // A partir de aquí la recepción está activa
+  startReceive();  // A partir de aquí la recepción está activa
   return true;
 }
 
@@ -72,11 +85,12 @@ void radioApplyConfig(const LoRaConfig_t &config) {
   LoRa.setSpreadingFactor(config.spreadingFactor);
   LoRa.setCodingRate4(config.codingRate);
   LoRa.setTxPower(config.txPower, PA_OUTPUT_PA_BOOST_PIN);
-  LoRa.receive();
+  implicitHeader = usesImplicitHeader(config);
+  startReceive();
 }
 
 void radioSend(const uint8_t *data, uint8_t length) {
-  while (!LoRa.beginPacket()) {
+  while (!LoRa.beginPacket(implicitHeader)) {
     delay(10);
   }
   LoRa.write(data, (size_t)length);
@@ -99,7 +113,7 @@ bool radioPollTxDone(uint32_t &txTimeMs) {
   txTimeMs = millis() - txBeginMs;
   transmitting = false;
   // La recepción se desactiva durante la transmisión: hay que reactivarla
-  LoRa.receive();
+  startReceive();
   return true;
 }
 

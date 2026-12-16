@@ -19,6 +19,10 @@ bool configEquals(const LoRaConfig_t &a, const LoRaConfig_t &b) {
          a.txPower == b.txPower;
 }
 
+bool usesImplicitHeader(const LoRaConfig_t &config) {
+  return config.spreadingFactor == 6;
+}
+
 uint16_t configPack(const LoRaConfig_t &config) {
   return ((uint16_t)(config.bandwidth_index & 0x0F) << 10) |
          ((uint16_t)((config.spreadingFactor - SF_MIN) & 0x07) << 7) |
@@ -43,7 +47,7 @@ float timeOnAirMs(const LoRaConfig_t &config, uint8_t packetLength) {
   // criterio (duración de símbolo truncada a ms mayor que 16)
   const int lowDataRate = ((long)symbolMs > 16) ? 1 : 0;
   const int crc = LORA_CRC_ENABLED ? 1 : 0;
-  const int implicitHeader = 0;
+  const int implicitHeader = usesImplicitHeader(config) ? 1 : 0;
 
   const float preambleMs = (LORA_PREAMBLE_LENGTH + 4.25f) * symbolMs;
 

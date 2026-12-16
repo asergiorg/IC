@@ -5,8 +5,8 @@
 #include "lora_config.h"
 
 // La capa de radio envía y recibe bytes sin interpretarlos: no hay
-// cabecera de aplicación. La longitud ya la transmite la cabecera
-// explícita de LoRa y la separación entre redes la hace la sync word
+// cabecera de aplicación. La longitud la transmite la cabecera explícita
+// de LoRa (salvo con SF 6, que usa cabecera implícita de PACKET_LENGTH) y la separación entre redes la hace la sync word
 const uint8_t RADIO_MAX_PACKET = 16;
 
 // Paquete tal como llega por radio, junto con la calidad con que se recibió
