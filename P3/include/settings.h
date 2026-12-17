@@ -16,6 +16,11 @@ const long    LORA_FREQUENCY_HZ    = 868E6;
 // distinta para cada equipo; se evitan 0x12 (valor por defecto de la
 // librería) y 0x34 (LoRaWAN público)
 const uint8_t LORA_SYNC_WORD       = 0xB5;
+// Identificador de la pareja maestro-esclavo. Va en todos los paquetes y
+// cada nodo descarta los que llevan otro, de modo que un nodo ajeno que
+// comparta la sync word no puede sondear ni reconfigurar al esclavo, ni
+// suplantar sus respuestas. Debe ser distinto para cada pareja
+const uint8_t PAIR_ID              = 0x5A;
 const long    LORA_PREAMBLE_LENGTH = 8;     // Símbolos de preámbulo
 const bool    LORA_CRC_ENABLED     = true;  // Descarta en la radio los paquetes corruptos
 

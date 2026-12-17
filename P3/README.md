@@ -38,10 +38,11 @@ pio run -e slave  -t upload   # placa esclava
 
 ## Formato de los paquetes
 
-Todos los paquetes miden 5 bytes (40 bits) y no llevan una cabecera aparte. Los campos van seguidos, del bit más significativo del byte 0 al menos significativo del byte 4:
+Todos los paquetes miden 6 bytes (48 bits) y no llevan una cabecera aparte. Los campos van seguidos, del bit más significativo del byte 0 al menos significativo del byte 5:
 
 | Bits | Campo | Codificación |
 | :--- | :--- | :--- |
+| 8 | Id de la pareja | `PAIR_ID`, el mismo en maestro y esclavo |
 | 3 | Tipo de mensaje | Ver tabla siguiente |
 | 8 | Id del mensaje | Contador del maestro, de 0 a 255 y vuelta a empezar |
 | 4 | Ancho de banda | Índice en la tabla de anchos de banda (0 - 9) |
@@ -51,10 +52,11 @@ Todos los paquetes miden 5 bytes (40 bits) y no llevan una cabecera aparte. Los 
 | 7 | RSSI del último paquete recibido del otro nodo | `-RSSI` (de 0 a -127 dBm, resolución 1 dB) |
 | 8 | SNR del último paquete recibido del otro nodo | `4 · SNR` con signo (resolución 0,25 dB) |
 
-El paquete se ha reducido de 10 a 5 bytes, lo que ahorra entre un 15 % y un 31 % de tiempo en el aire según la configuración:
+El paquete se ha reducido de 10 a 6 bytes:
 
 - **Sin direcciones**: el tipo de mensaje ya indica el sentido (el maestro envía `PROBE` y `CONFIG_REQ`; el esclavo, el resto). Los paquetes de otras redes los descarta la propia radio gracias a una sync word propia (`LORA_SYNC_WORD`). Además, se rechazan los paquetes de otra longitud, de tipo desconocido o con una configuración fuera de rango.
-- **Sin byte de longitud**: LoRa ya la transmite en su cabecera explícita. Con SF 6 se usa cabecera implícita (obligatoria en el SX1276) y ambos nodos asumen la longitud fija de 5 bytes.
+- **Id de pareja de 8 bits**: cada nodo descarta los paquetes cuyo Id no coincide con su `PAIR_ID`. Así, otro nodo que use la misma sync word no puede sondear al esclavo ni cambiarle la configuración con un `CONFIG_REQ`, y tampoco puede hacerse pasar por el esclavo ante el maestro. Cada pareja debe compilarse con un `PAIR_ID` distinto.
+- **Sin byte de longitud**: LoRa ya la transmite en su cabecera explícita. Con SF 6 se usa cabecera implícita (obligatoria en el SX1276) y ambos nodos asumen la longitud fija de 6 bytes.
 - **Id de 8 bits**: solo sirve para emparejar cada petición con su respuesta, y nunca hay más de una pendiente.
 - **RSSI de 7 bits**: la librería da el RSSI en dBm enteros, así que la resolución de 0,5 dB anterior no aportaba nada.
 

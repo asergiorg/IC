@@ -3,11 +3,12 @@
 #include <math.h>
 
 // Anchura de cada campo del paquete, en el orden en que se transmiten
+static const uint8_t PAIR_BITS = 8;
 static const uint8_t TYPE_BITS = 3;
 static const uint8_t ID_BITS   = 8;
 static const uint8_t RSSI_BITS = 7;
 static const uint8_t SNR_BITS  = 8;
-static_assert(TYPE_BITS + ID_BITS + CONFIG_BITS + RSSI_BITS + SNR_BITS == 8 * PACKET_LENGTH,
+static_assert(PAIR_BITS + TYPE_BITS + ID_BITS + CONFIG_BITS + RSSI_BITS + SNR_BITS == 8 * PACKET_LENGTH,
               "Los campos deben ocupar exactamente el paquete");
 
 // RSSI en [-127, 0] dBm con resolución de 1 dB, la que da la librería
@@ -35,7 +36,7 @@ static float decodeSnr(uint8_t value) {
 }
 
 // Añade un campo por la derecha / lo extrae por la izquierda del paquete,
-// que se maneja como un entero de 40 bits
+// que se maneja como un entero de 48 bits
 static void putBits(uint64_t &bits, uint32_t value, uint8_t width) {
   bits = (bits << width) | (value & ((1UL << width) - 1));
 }
@@ -47,6 +48,7 @@ static uint32_t takeBits(uint64_t &bits, uint8_t &remaining, uint8_t width) {
 
 void buildPacket(const Message_t &message, uint8_t packet[PACKET_LENGTH]) {
   uint64_t bits = 0;
+  putBits(bits, PAIR_ID, PAIR_BITS);
   putBits(bits, message.type, TYPE_BITS);
   putBits(bits, message.msgId, ID_BITS);
   putBits(bits, configPack(message.config), CONFIG_BITS);
@@ -72,6 +74,15 @@ bool parseMessage(const RawPacket_t &packet, Message_t &message) {
     bits = (bits << 8) | packet.data[i];
   }
   uint8_t remaining = 8 * PACKET_LENGTH;
+
+  // Antes que nada, descartar lo que no venga de la otra mitad de la pareja
+  uint8_t pairId = takeBits(bits, remaining, PAIR_BITS);
+  if (pairId != PAIR_ID) {
+    Serial.print("Receiving error: packet from another pair (Id 0x");
+    Serial.print(pairId, HEX);
+    Serial.println(")");
+    return false;
+  }
 
   uint8_t type = takeBits(bits, remaining, TYPE_BITS);
   if (type < MSG_PROBE || type > MSG_CONFIG_NACK) {
